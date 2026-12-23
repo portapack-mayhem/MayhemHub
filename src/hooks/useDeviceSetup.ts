@@ -88,6 +88,10 @@ export const useDeviceSetup = ({
           console.log("Mayhem version not found!");
         }
 
+        // Only firmware that accepts full-size USB packets reports this line
+        const rxPacketMatch = infoCmd?.match(/^USB RX Packet:\s*(\d+)/im);
+        serial.setLargeWritesSupported(Number(rxPacketMatch?.[1]) >= 512);
+
         // Parse the Device field – present in newer firmware only.
         // Falls back to the default 'hackrf' if not found.
         const deviceMatch = infoCmd?.match(/^Device:\s*(.+)$/im);
