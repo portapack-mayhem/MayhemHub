@@ -70,6 +70,8 @@ export interface ISerialProvider {
   queueWriteAndResponse: (message: string) => Promise<IDataPacket>;
   queueWriteAndResponseBinary: (message: Uint8Array) => Promise<IDataPacket>;
   commandResponseMap: IDataPacket[];
+  isThrottled: () => boolean;
+  setLargeWritesSupported: (supported: boolean) => void;
   options: {
     baudRate: BaudRatesType;
     bufferSize: number;
@@ -142,6 +144,14 @@ const useWebSerial = ({
   const [messageQueue, setMessageQueue] = useState<Array<Uint8Array>>([]);
   const commandResponseMap = useRef<IDataPacket[]>([]);
   const commandCounter = useRef(0);
+  const largeWritesSupported = useRef(false);
+
+  // Older firmware hangs on USB packets over 64 bytes, which macOS sends for larger writes
+  const isThrottled = () => isMac() && !largeWritesSupported.current;
+
+  const setLargeWritesSupported = (supported: boolean) => {
+    largeWritesSupported.current = supported;
+  };
 
   useInterval(() => {
     const port = portRef.current;
@@ -172,6 +182,7 @@ const useWebSerial = ({
   };
 
   const _onDisconnect = () => {
+    largeWritesSupported.current = false;
     const port = portRef.current;
     if (onDisconnect && port) {
       portState.current = "closed";
@@ -382,8 +393,8 @@ const useWebSerial = ({
     const writer = port?.writable?.getWriter();
     if (writer) {
       try {
-        if (isMac()) {
-          // macOS fix: Write in small chunks with delays to prevent serial buffer overflow
+        if (isThrottled()) {
+          // The delay keeps macOS from merging the writes into larger packets
           const chunkSize = 64;
           for (let i = 0; i < data.byteLength; i += chunkSize) {
             const chunk = data.slice(i, i + chunkSize);
@@ -391,9 +402,7 @@ const useWebSerial = ({
             await writer.write(chunk);
           }
         } else {
-          // other platforms: direct write
           await writer.write(data);
-          writer.releaseLock();
         }
         setMessageQueue((prevQueue) => prevQueue.slice(1)); // Remove the message we just wrote from the queue
       } catch (e) {
@@ -571,6 +580,8 @@ const useWebSerial = ({
     portState: portState.current,
     hasTriedAutoconnect,
     commandResponseMap: commandResponseMap.current,
+    isThrottled,
+    setLargeWritesSupported,
     portInfo,
     manualConnectToPort,
     openPort,
